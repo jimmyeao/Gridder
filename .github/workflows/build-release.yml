@@ -13,7 +13,7 @@ jobs:
   build-windows:
     runs-on: windows-latest
     outputs:
-      installer_id: ${{ steps.installer.outputs.artifact-id }}
+      payload_id: ${{ steps.payload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
 
@@ -64,12 +64,26 @@ jobs:
         shell: cmd
 
       - name: Upload Windows installer
-        id: installer
+        if: github.event_name != 'push' || github.ref_type != 'tag'
         uses: actions/upload-artifact@v4
         with:
           name: windows-installer
           path: installer/Output/GridderSetup.exe
           if-no-files-found: error
+
+      # The desktop watcher signs the app binaries before running Inno Setup.
+      - name: Queue Windows packaging inputs
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+        id: payload
+        uses: actions/upload-artifact@v4
+        with:
+          name: certum-gridder-inputs
+          if-no-files-found: error
+          include-hidden-files: true
+          path: |
+            installer/gridder.iss
+            publish/win-x64/
+            python/dist/gridder_analysis/
 
   build-macos:
     runs-on: macos-14
@@ -168,7 +182,7 @@ jobs:
         with:
           draft: true
           generate_release_notes: true
-          # The desktop signer adds GridderSetup.exe after checking this run.
-          body: "<!-- certum-v1:${{ github.run_id }}:${{ github.run_attempt }}:${{ needs.build-windows.outputs.installer_id }} -->"
+          # The desktop signer packages the signed apps and adds the signed setup.
+          body: "<!-- certum-v2:${{ github.run_id }}:${{ github.run_attempt }}:${{ needs.build-windows.outputs.payload_id }} -->"
           files: artifacts/Gridder.dmg
           fail_on_unmatched_files: true
